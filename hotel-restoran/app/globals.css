@@ -73,3 +73,10 @@ body::after {
   -webkit-mask-image: radial-gradient(circle at bottom left, black 0%, transparent 65%);
   mask-image: radial-gradient(circle at bottom left, black 0%, transparent 65%);
 }
+
+a,
+button,
+[role="menuitem"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}

@@ -1,15 +1,34 @@
 import { prisma } from "@/lib/prisma";
 import type { Hotel, Restoran, Pengajuan } from "@/types";
 
-// This file isolates "data fetching" from the UI. It now reads/writes to
-// the real Postgres (Neon) database via Prisma, instead of the in-memory
-// dummy dataset that used to live in lib/data.ts.
+// This file isolates "data fetching" from the UI. It reads/writes to the real
+// Postgres (Neon) database via Prisma.
 
-export async function getHotels(): Promise<Hotel[]> {
-  const rows = await prisma.hotel.findMany({ orderBy: { createdAt: "desc" } });
-  return rows as unknown as Hotel[];
+// Foto disimpan di database sebagai teks base64 (besar). Supaya halaman daftar
+// tetap ringan, daftar TIDAK mengambil isi foto. Sebagai gantinya, tiap item
+// diberi alamat foto (/api/images/...) yang dimuat terpisah dan di-cache
+// browser. Angka versi di ujung alamat berubah kalau data diubah, sehingga
+// foto yang baru langsung tampil.
+function imageUrl(
+  kind: "hotel" | "restoran" | "pengajuan",
+  id: string,
+  version: Date
+) {
+  return `/api/images/${kind}/${id}/${version.getTime()}`;
 }
 
+export async function getHotels(): Promise<Hotel[]> {
+  const rows = await prisma.hotel.findMany({
+    orderBy: { createdAt: "desc" },
+    omit: { gambar: true },
+  });
+  return rows.map((r) => ({
+    ...r,
+    gambar: imageUrl("hotel", r.id, r.updatedAt),
+  })) as unknown as Hotel[];
+}
+
+// Versi lengkap (termasuk isi foto) untuk satu data, dipakai form edit.
 export async function getHotelById(id: string): Promise<Hotel | null> {
   const row = await prisma.hotel.findUnique({ where: { id } });
   return row as unknown as Hotel | null;
@@ -42,8 +61,14 @@ export async function deleteHotel(id: string): Promise<boolean> {
 }
 
 export async function getRestorans(): Promise<Restoran[]> {
-  const rows = await prisma.restoran.findMany({ orderBy: { createdAt: "desc" } });
-  return rows as unknown as Restoran[];
+  const rows = await prisma.restoran.findMany({
+    orderBy: { createdAt: "desc" },
+    omit: { gambar: true },
+  });
+  return rows.map((r) => ({
+    ...r,
+    gambar: imageUrl("restoran", r.id, r.updatedAt),
+  })) as unknown as Restoran[];
 }
 
 export async function getRestoranById(id: string): Promise<Restoran | null> {
@@ -124,8 +149,21 @@ export function restoranPayloadFromBody(body: Record<string, unknown>) {
 }
 
 export async function getPengajuans(): Promise<Pengajuan[]> {
-  const rows = await prisma.pengajuan.findMany({ orderBy: { createdAt: "desc" } });
-  return rows as unknown as Pengajuan[];
+  const rows = await prisma.pengajuan.findMany({
+    orderBy: { createdAt: "desc" },
+    omit: { gambar: true },
+  });
+  // Query kecil: hanya id pengajuan yang punya foto.
+  const withPhoto = await prisma.pengajuan.findMany({
+    where: { NOT: { gambar: "" } },
+    select: { id: true },
+  });
+  const hasPhoto = new Set(withPhoto.map((p) => p.id));
+
+  return rows.map((r) => ({
+    ...r,
+    gambar: hasPhoto.has(r.id) ? imageUrl("pengajuan", r.id, r.createdAt) : "",
+  })) as unknown as Pengajuan[];
 }
 
 export async function addPengajuan(
